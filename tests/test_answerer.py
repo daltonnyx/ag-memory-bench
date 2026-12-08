@@ -177,7 +177,7 @@ def test_answer_prompt_covers_speaker_looseness_and_ordering_questions(tmp_path)
     finally:
         service.shutdown()
     prompt = llm.answer_prompts[0]
-    assert "does not reliably tell you which participant" in prompt and "[user] / [assistant]" in prompt
+    assert "recorded loosely or swapped" in prompt and "not on the speaker" in prompt
     assert "ordering questions" in prompt and "agree with the dates you wrote" in prompt
 
 
@@ -209,7 +209,8 @@ def test_abstain_like_answers_abstain_whatever_the_confidence(tmp_path, reply):
     assert trace.stage_ended == "answerer_found_nothing_relevant"
 
 
-def test_prompt_lets_either_participant_answer_unless_the_question_contrasts_them(tmp_path):
+def test_prompt_no_longer_has_the_either_participant_rule(tmp_path):
+    """The a40c395 rule (answer with whichever participant, prefer the user) is gone."""
     llm = Scripted(json.dumps({"reasoning": "x", "answer": "club", "confidence": "high"}))
     service = _service(tmp_path, llm)
     try:
@@ -217,18 +218,34 @@ def test_prompt_lets_either_participant_answer_unless_the_question_contrasts_the
     finally:
         service.shutdown()
     prompt = llm.answer_prompts[0]
-    assert "whichever participant" in prompt and "explicitly contrasts the two" in prompt
+    for gone in ("whichever participant", "explicitly contrasts the two", "prefer the user", "may refer to either chat participant"):
+        assert gone not in prompt
+    assert "Speakers: " not in prompt or "[user]" in prompt  # speaker tags stay in the records
 
 
-def test_empty_topic_facts_abstain_even_with_a_substantive_answer(tmp_path):
-    llm = Scripted(json.dumps({"topic_facts": [], "reasoning": "none on topic", "answer": "clay", "confidence": "medium"}))
+def test_empty_topic_facts_do_not_force_an_abstention(tmp_path):
+    llm = Scripted(json.dumps({"topic_facts": [], "reasoning": "dates give 5 weeks", "answer": "pottery", "confidence": "medium"}))
     service = _service(tmp_path, llm)
     try:
         text, trace = _ask(service, llm, "What class did I join?")
     finally:
         service.shutdown()
-    assert text == "No information available"
-    assert trace.stage_ended == "answerer_found_nothing_relevant"
+    assert text == "pottery"
+    assert trace.stage_ended == "answered"
+    assert trace.topic_facts == []
+
+
+def test_prompt_loosens_abstention_but_keeps_it_for_true_absence(tmp_path):
+    llm = Scripted(json.dumps({"reasoning": "x", "answer": "club", "confidence": "high"}))
+    service = _service(tmp_path, llm)
+    try:
+        _ask(service, llm, "What class did I join?")
+    finally:
+        service.shutdown()
+    prompt = llm.answer_prompts[0]
+    assert "Abstain only when no record mentions the thing asked for" in prompt
+    assert "Counts, totals and durations may be worked out" in prompt
+    assert "<ABSTAIN>" in prompt
 
 
 def test_topic_facts_from_either_speaker_license_an_answer_despite_none(tmp_path):
@@ -251,14 +268,3 @@ def test_prompt_asks_for_topic_facts_before_the_answer(tmp_path):
     finally:
         service.shutdown()
     assert '"topic_facts"' in llm.answer_prompts[0]
-
-
-def test_prompt_keeps_named_people_distinct(tmp_path):
-    llm = Scripted(json.dumps({"reasoning": "x", "answer": "club", "confidence": "high"}))
-    service = _service(tmp_path, llm)
-    try:
-        _ask(service, llm, "What pottery class and pottery club did I start?")
-    finally:
-        service.shutdown()
-    prompt = llm.answer_prompts[0]
-    assert "A person" in prompt and "is not interchangeable" in prompt

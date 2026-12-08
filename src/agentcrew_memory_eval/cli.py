@@ -233,6 +233,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         model,
         cache_dir=cache if provider in ("grok", "deepinfra") else None,
         max_concurrency=args.llm_concurrency,
+        ledger=output / "spend.json",
     )
     names = list(ADAPTERS) if args.benchmark == "all" else [args.benchmark]
     reports = []

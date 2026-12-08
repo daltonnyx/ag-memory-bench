@@ -190,4 +190,4 @@ def test_record_view_tags_who_said_what_and_selector_prompt_mentions_participant
     assert "[user] User's dogs are mini Australian shepherds" in entry
     assert "[assistant] Assistant has a pug" in entry
     assert "Speakers: [user] and [assistant]" in entry
-    assert "attributed to the other participant" in answer_module._SELECT
+    assert "attributed to the other participant" not in answer_module._SELECT

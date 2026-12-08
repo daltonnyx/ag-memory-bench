@@ -89,6 +89,7 @@ class GrokLLM(BaseLLMService):
         provider_name: str = "xai",
         key_env: str = "XAI_API_KEY",
         extra_body: dict | None = None,
+        ledger: Path | None = None,
     ):
         key = api_key if api_key is not None else os.environ.get(key_env, "")
         if not key:
@@ -97,6 +98,20 @@ class GrokLLM(BaseLLMService):
             )
         self.provider_name = provider_name
         self._extra_body = dict(extra_body or {})
+        # Exact spend of this process: every billed call is added here once, under
+        # the lock, and written to ``ledger``. Per-sample usage (snapshot/delta)
+        # double-counts when samples run concurrently; guards read the ledger.
+        self._ledger = Path(ledger) if ledger else None
+        self._ledger_base = {"calls": 0, "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0}
+        if self._ledger is not None:
+            self._ledger.parent.mkdir(parents=True, exist_ok=True)
+            if self._ledger.exists():  # resumed run: keep what earlier processes spent
+                try:
+                    old = json.loads(self._ledger.read_text())
+                    for name in self._ledger_base:
+                        self._ledger_base[name] = old.get(name, 0)
+                except (OSError, json.JSONDecodeError):
+                    pass
         self.model = model
         self._service_family = provider_name
         self._api_key = key
@@ -129,6 +144,23 @@ class GrokLLM(BaseLLMService):
             estimated_cost_usd=after.estimated_cost_usd - before.estimated_cost_usd,
             price_known=after.price_known and before.price_known,
         )
+
+    def _write_ledger(self) -> None:
+        """Caller holds ``self._lock``."""
+        if self._ledger is None:
+            return
+        total = self._usage
+        base = self._ledger_base
+        payload = {
+            "calls": total.calls + base["calls"],
+            "input_tokens": total.input_tokens + base["input_tokens"],
+            "output_tokens": total.output_tokens + base["output_tokens"],
+            "cost_usd": round(total.estimated_cost_usd + base["cost_usd"], 8),
+            "model": self.model,
+        }
+        temporary = self._ledger.with_suffix(".tmp")
+        temporary.write_text(json.dumps(payload))
+        temporary.replace(self._ledger)
 
     def close(self) -> None:
         self._client.close()
@@ -206,6 +238,7 @@ class GrokLLM(BaseLLMService):
         )
         with self._lock:
             self._usage = self._usage.add(call_usage)
+            self._write_ledger()
         if self._cache is not None and finish != "length":
             self._cache.put(key, {"text": text, "usage": call_usage.to_dict()})
         if finish == "length":
@@ -476,6 +509,7 @@ def build_llm(
     *,
     cache_dir: Path | None,
     max_concurrency: int,
+    ledger: Path | None = None,
 ) -> Any:
     if provider == "mock":
         return MockLLM(model=model)
@@ -490,5 +524,6 @@ def build_llm(
             key_env="DEEPINFRA_API_KEY",
             # GLM-5.3 thinks by default; reasoning tokens are billed as output.
             extra_body={"thinking": {"type": "disabled"}},
+            ledger=ledger,
         )
-    return GrokLLM(model=model, cache=cache, max_concurrency=max_concurrency)
+    return GrokLLM(model=model, cache=cache, max_concurrency=max_concurrency, ledger=ledger)

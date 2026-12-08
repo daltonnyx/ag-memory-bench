@@ -270,6 +270,7 @@ def run_benchmark(
     reuse_store: Path | None = None,
 ) -> dict:
     """Run a benchmark. With reuse_store, replay select and answer on that run's stores."""
+    run_start = llm.snapshot()
     output_dir.mkdir(parents=True, exist_ok=True)
     skipped: list[dict] = []
     if reuse_store is not None:
@@ -352,11 +353,13 @@ def run_benchmark(
         "by_category": {},
         "n": 0,
     }
-    usage = Usage()
+    # Per-item usage is a snapshot/delta of one shared counter, so it double-counts
+    # when items run concurrently. The run total comes from the LLM's own counter.
+    items_sum = Usage()
     for item in completed:
-        usage = usage.add(_usage_from(item))
-    for item in errors:
-        pass
+        items_sum = items_sum.add(_usage_from(item))
+    exact = llm.delta(run_start) if hasattr(llm, "delta") else None
+    usage = exact if exact is not None and (exact.calls or exact.cache_hits) else items_sum
     report = {
         "benchmark": adapter.name,
         "split": getattr(adapter, "split", None),
@@ -370,6 +373,7 @@ def run_benchmark(
         "questions": len(question_rows),
         "metrics": metrics,
         "usage": usage.to_dict(),
+        "usage_items_sum_overcounts_when_concurrent": items_sum.to_dict(),
         "errors": errors,
         "replay_of": str(reuse_store) if reuse_store is not None else None,
         "skipped": skipped,
