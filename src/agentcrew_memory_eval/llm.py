@@ -227,7 +227,7 @@ class GrokLLM(BaseLLMService):
 
 
 _METADATA_LINE = re.compile(
-    r"^(?:Memory ID|Citation|Date|Source working directory|Kind|Confidence|"
+    r"^(?:Memory ID|Citation|Date|Session date|Source working directory|Kind|Confidence|"
     r"Matched because|ActionTrace|Record|Found relevant memories|Treat these results)\b"
 )
 
@@ -411,14 +411,23 @@ class MockLLM(BaseLLMService):
 
     def _answer(self, prompt: str) -> str:
         question = _between(prompt, "<QUESTION>", "</QUESTION>")
-        evidence = _between(prompt, "<HYDRATED>", "</HYDRATED>")
-        if "No memories found" in evidence or "Record unavailable" in evidence:
-            abstain = _between(prompt, "<ABSTAIN>", "</ABSTAIN>").strip()
-            return abstain or "No information available"
-        if not evidence.strip():
-            abstain = _between(prompt, "<ABSTAIN>", "</ABSTAIN>").strip()
-            return abstain or "No information available"
-        return extractive_answer(question, evidence)
+        evidence = _between(prompt, "<MEMORY_RECORDS>", "</MEMORY_RECORDS>")
+        abstain = _between(prompt, "<ABSTAIN>", "</ABSTAIN>").strip() or "No information available"
+        if (
+            not evidence.strip()
+            or "No memories found" in evidence
+            or "Record unavailable" in evidence
+        ):
+            return json.dumps(
+                {"reasoning": "no records", "answer": abstain, "confidence": "none"}
+            )
+        return json.dumps(
+            {
+                "reasoning": "mock extractive answer",
+                "answer": extractive_answer(question, evidence),
+                "confidence": "medium",
+            }
+        )
 
 
 def _between(text: str, start: str, end: str) -> str:
