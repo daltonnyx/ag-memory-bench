@@ -1,5 +1,6 @@
 # Vendored from AgentCrew (Apache-2.0) https://github.com/saigontechnology/AgentCrew
-# Upstream commit ab70078ea1cf9fd3c65122dd60b11815e283bc40 (2026-12-07).
+# Upstream commit ab70078ea1cf9fd3c65122dd60b11815e283bc40 (2026-12-07), plus
+# 847e19a695bd48c3b0fdaa74dfb35003e245cd2b (hydrate explicit historical sources).
 # Copyright 2025 Saigon Technology. See LICENSE and NOTICE.
 from abc import ABC, abstractmethod
 from contextvars import ContextVar, Token
@@ -13,6 +14,7 @@ from .types import (
     MemoryQuery,
     MemorySearchHit,
     MemorySearchResult,
+    MemorySelection,
 )
 
 _current_memory_session: ContextVar[str | None] = ContextVar(
@@ -258,6 +260,12 @@ class BaseMemoryService(ABC):
             score=0.0,
         )
         return MemorySearchResult((hit,))
+
+    def select_memories(
+        self, query: MemoryQuery, detail: str
+    ) -> tuple[MemorySelection, ...] | None:
+        """Optional atomic lifecycle-aware selection; None keeps the legacy path."""
+        return None
 
     supports_action_trace = False
 

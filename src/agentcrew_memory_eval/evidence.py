@@ -46,6 +46,10 @@ class RecordView:
     head: str = ""
     date: str = ""
     session_times: list[str] = field(default_factory=list)
+    # "" for an active record. "superseded" when explicit selection returned a
+    # historical source (AgentCrew 847e19a); superseded_by names its replacement.
+    lifecycle: str = ""
+    superseded_by: str = ""
     # (kind, text) pairs in document order: note, insight, entity, flow
     lines: list[tuple[str, str]] = field(default_factory=list)
 
@@ -214,6 +218,12 @@ def hydrated_entry(
     when = _when(view, fallback_date)
     if when:
         out.append(f"Session date: {when}")
+    if view.lifecycle == "superseded":
+        out.append(
+            "Status: superseded historical record"
+            + (f" (replaced by {view.superseded_by})" if view.superseded_by else "")
+            + ". Its facts were true at its session date and may have changed since."
+        )
     if view.head:
         out.append(f"Summary: {view.head}")
     top = best_lines(view, stems, weights, 6, 420, follow=3)

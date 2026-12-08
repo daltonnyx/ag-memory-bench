@@ -1,5 +1,6 @@
 # Vendored from AgentCrew (Apache-2.0) https://github.com/saigontechnology/AgentCrew
-# Upstream commit ab70078ea1cf9fd3c65122dd60b11815e283bc40 (2026-12-07).
+# Upstream commit ab70078ea1cf9fd3c65122dd60b11815e283bc40 (2026-12-07), plus
+# 847e19a695bd48c3b0fdaa74dfb35003e245cd2b (hydrate explicit historical sources).
 # Copyright 2025 Saigon Technology. See LICENSE and NOTICE.
 """Non-breaking, request-local types for the SQLite retrieval prototype."""
 
@@ -235,3 +236,21 @@ class MemorySearchHit:
 class MemorySearchResult:
     hits: tuple[MemorySearchHit, ...] = ()
     warnings: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class MemorySelection:
+    """One requested canonical ID, with scoped lifecycle and content availability."""
+
+    memory_id: str
+    availability: str
+    hit: MemorySearchHit | None = None
+    document: str | None = None
+    lifecycle: str | None = None
+    superseded_by: str | None = None
+    superseded_by_current_session: bool | None = None
+    replacement_content_availability: str | None = None
+    consolidated_memory_id: str | None = None
+    consolidated_memory_current_session: bool | None = None
+    consolidated_record_availability: str | None = None
+    action_trace: dict[str, Any] | None = None

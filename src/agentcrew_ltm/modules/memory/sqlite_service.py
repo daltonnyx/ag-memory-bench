@@ -1,5 +1,6 @@
 # Vendored from AgentCrew (Apache-2.0) https://github.com/saigontechnology/AgentCrew
-# Upstream commit ab70078ea1cf9fd3c65122dd60b11815e283bc40 (2026-12-07).
+# Upstream commit ab70078ea1cf9fd3c65122dd60b11815e283bc40 (2026-12-07), plus
+# 847e19a695bd48c3b0fdaa74dfb35003e245cd2b (hydrate explicit historical sources).
 # Copyright 2025 Saigon Technology. See LICENSE and NOTICE.
 """Default SQLite/FTS5 memory backend, including derived memopad collection."""
 
@@ -20,7 +21,7 @@ from .memory_record_builder import BuiltMemoryRecord, build_consolidation_query
 from .memory_worker import MemoryWorker
 from .retrieval import MemorySearchCoordinator, _words, format_search_result
 from .sqlite_repository import SQLiteMemoryRepository
-from .types import MemoryQuery, MemoryRecord, MemorySearchResult
+from .types import MemoryQuery, MemoryRecord, MemorySearchResult, MemorySelection
 
 if TYPE_CHECKING:
     from agentcrew_ltm.modules.llm.base import BaseLLMService
@@ -273,6 +274,12 @@ class SQLiteMemoryService(BaseMemoryService):
 
     def search_structured(self, query: MemoryQuery) -> MemorySearchResult:
         return self._coordinator.search(query)
+
+    def select_memories(
+        self, query: MemoryQuery, detail: str
+    ) -> tuple[MemorySelection, ...]:
+        """Read explicitly selected historical sources without substituting roots."""
+        return self._repository.select_memories(query, detail)
 
     def get_memory_documents(
         self,

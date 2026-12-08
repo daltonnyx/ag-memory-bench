@@ -112,6 +112,7 @@ class AnswerTrace:
     stage_ended: str = ""
     confidence: str = ""
     reasoning: str = ""
+    unavailable: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
@@ -121,6 +122,7 @@ class AnswerTrace:
             "stage_ended": self.stage_ended,
             "confidence": self.confidence,
             "reasoning": self.reasoning,
+            "unavailable": self.unavailable,
         }
 
 
@@ -206,17 +208,46 @@ _RECORD_TEXT = re.compile(
     r"\n   Record: (.*?)(?=\n   (?:ActionTrace|Resource|Matched because|Confidence|Conflict):|\Z)",
     re.DOTALL,
 )
+_BLOCK_SPLIT = re.compile(r"\n\n(?=\d+\. )")
+
+
+def _hydrated_blocks(hydrated: str) -> list[dict]:
+    """One dict per hydrate block: id, record XML (or None), selection metadata.
+
+    Understands both the legacy "Found relevant memories" blocks and the explicit
+    selection blocks of AgentCrew 847e19a, which add a Selection JSON line and
+    report unavailable ids without a record.
+    """
+    blocks = []
+    for block in _BLOCK_SPLIT.split(hydrated):
+        found = re.search(r"Memory ID:\s*(\S+)", block)
+        if not found:
+            continue
+        record = _RECORD_TEXT.search(block)
+        meta: dict = {}
+        selection = re.search(r"\n   Selection: (\{.*\})", block)
+        if selection:
+            try:
+                meta = json.loads(selection.group(1))
+            except json.JSONDecodeError:
+                meta = {}
+        blocks.append(
+            {
+                "id": found.group(1),
+                "record": record.group(1).strip() if record else None,
+                "meta": meta,
+            }
+        )
+    return blocks
 
 
 def _hydrated_records(hydrated: str) -> list[tuple[str, str]]:
     """(memory id, canonical record XML) for each record the hydrate step returned."""
-    records = []
-    for block in re.split(r"\n\n(?=\d+\. \[memory:)", hydrated):
-        found = re.search(r"Memory ID:\s*(\S+)", block)
-        text = _RECORD_TEXT.search(block)
-        if found and text:
-            records.append((found.group(1), text.group(1).strip()))
-    return records
+    return [
+        (block["id"], block["record"])
+        for block in _hydrated_blocks(hydrated)
+        if block["record"]
+    ]
 
 
 def _chronological(views: list) -> list:
@@ -328,15 +359,26 @@ async def answer_question_traced(
     if not isinstance(hydrated, str) or "Record:" not in hydrated:
         trace.stage_ended = "hydrate_failed"
         return abstain, trace
-    records = _hydrated_records(hydrated)
-    if records:
-        views = _chronological([parse_record(mid, text) for mid, text in records])
+    blocks = _hydrated_blocks(hydrated)
+    trace.unavailable = [b["id"] for b in blocks if not b["record"]]
+    views = []
+    for block in blocks:
+        if not block["record"]:
+            continue
+        view = parse_record(block["id"], block["record"])
+        if block["meta"].get("lifecycle") == "superseded":
+            view.lifecycle = "superseded"
+            view.superseded_by = str(block["meta"].get("superseded_by") or "")
+        views.append(view)
+    if views:
+        views = _chronological(views)
         weights = line_weights(views, stems)
         evidence = "\n\n".join(
             hydrated_entry(index, view, stems, weights)
             for index, view in enumerate(views, 1)
         )
     else:
+        # Record text we could not parse: show the raw tool output rather than nothing.
         evidence = hydrated
     reply = await llm.process_message(
         _ANSWER.format(

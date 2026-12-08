@@ -6,6 +6,7 @@ This project runs [AgentCrew](https://github.com/saigontechnology/AgentCrew)'s S
 | --- | --- |
 | Upstream | https://github.com/saigontechnology/AgentCrew (`agentcrew-ai` on PyPI) |
 | Commit | `ab70078ea1cf9fd3c65122dd60b11815e283bc40` (2026-12-07). Includes memory fix `afd1b9c` (session context keyed by agent and session). |
+| Ported on top | `847e19a695bd48c3b0fdaa74dfb35003e245cd2b` (2026-12-08), `fix(memory): hydrate explicit historical sources safely`. Touches the memory files `base_service`, `provenance`, `sqlite_repository`, `sqlite_service`, `tool` and `types` only. |
 | License | Apache-2.0. AgentCrew is Copyright 2025 Saigon Technology. See `LICENSE` and `NOTICE`. |
 
 The copied code is the SQLite/FTS5 path: turn extraction, session merge, consolidation, and retrieval. The ChromaDB adapter and embedding providers are not included. Optional document vectors in the SQLite repository stay unused unless a caller supplies a 1024-float query vector. This harness does not.

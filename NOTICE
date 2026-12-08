@@ -11,6 +11,9 @@ This project includes source from AgentCrew, an Apache-2.0 project:
   Commit subject: fix: register MCP tools on the activating agent instance
   Memory behavior through: afd1b9c7991499265cec71db1da9ac6c41c405f9
     fix(memory): isolate project agent extraction and task sessions
+  Memory port applied on top: 847e19a695bd48c3b0fdaa74dfb35003e245cd2b (2026-12-08)
+    fix(memory): hydrate explicit historical sources safely
+    (base_service, provenance, sqlite_repository, sqlite_service, tool, types)
 
 The vendored files live under src/agentcrew_ltm/modules/memory,
 src/agentcrew_ltm/modules/prompts/constants.py, and

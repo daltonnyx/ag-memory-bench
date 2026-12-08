@@ -1,5 +1,6 @@
 # Vendored from AgentCrew (Apache-2.0) https://github.com/saigontechnology/AgentCrew
-# Upstream commit ab70078ea1cf9fd3c65122dd60b11815e283bc40 (2026-12-07).
+# Upstream commit ab70078ea1cf9fd3c65122dd60b11815e283bc40 (2026-12-07), plus
+# 847e19a695bd48c3b0fdaa74dfb35003e245cd2b (hydrate explicit historical sources).
 # Copyright 2025 Saigon Technology. See LICENSE and NOTICE.
 """Bounded consolidation identity, provenance and same-agent lifecycle graphs."""
 
@@ -302,6 +303,12 @@ class FamilyIndex:
                 cursor = next(iter(parents))
             finished.update(trail)
         return MemoryFamily(roots[0], tuple(sorted(members)))
+
+    def family(self, seed: str) -> MemoryFamily | None:
+        """Validate one found component without widening the caller's authority."""
+        if seed not in self.records:
+            return None
+        return self._family(self._members(seed))
 
     def resolve(self, seeds: list[str]) -> tuple[str, ...]:
         """Resolve every found component before returning any deletion IDs."""

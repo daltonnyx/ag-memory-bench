@@ -11,6 +11,7 @@ included. See NOTICE for license attribution.
 UPSTREAM_REPOSITORY = "https://github.com/saigontechnology/AgentCrew"
 UPSTREAM_PYPI = "agentcrew-ai"
 UPSTREAM_COMMIT = "ab70078ea1cf9fd3c65122dd60b11815e283bc40"
+UPSTREAM_PORTED_COMMITS = ("847e19a695bd48c3b0fdaa74dfb35003e245cd2b",)
 UPSTREAM_COMMIT_DATE = "2026-12-07"
 UPSTREAM_COMMIT_SUBJECT = "fix: register MCP tools on the activating agent instance"
 UPSTREAM_MEMORY_COMMIT = "afd1b9c7991499265cec71db1da9ac6c41c405f9"
