@@ -262,10 +262,10 @@ The relative filter `coverage >= 0.7 * best_coverage` is unchanged.
 
 ### Evidence, including where it hurt
 
-- The LME webinar item (gpt4_2487a7cb): discovery went from 0 hits when the
-  question date was appended to the query (baseline) to 2 hits after the question
-  date was removed from the query (fixed). The soft path admitted records with
-  4 and 5 shared terms.
+- The LME webinar item (gpt4_2487a7cb): with the question text alone, both the
+  baseline and the fixed store return 2 hits. When the question date is appended
+  to the query (the old harness behaviour), the baseline store returns 0 hits.
+  The soft path admitted records with 4 and 5 shared terms.
 - **The GPS item (gpt4_2655b836) got worse on the replay.** The fixed-run
   extraction phrased the stored note as "GPS system failure" rather than the
   question's "issue … first service". Only 2 of 6 query terms overlapped
