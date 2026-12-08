@@ -258,8 +258,64 @@ def _reject_json_constant(_value: str) -> None:
     raise ValueError("invalid_json_constant")
 
 
+def _clip(text: str, limit: int) -> str:
+    """Cut at a word boundary where there is one near the limit."""
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    space = cut.rfind(" ")
+    return (cut[:space] if space >= limit * 0.6 else cut).rstrip()
+
+
+def normalize_extraction_payload(payload: Any, *, minimal: bool = False) -> Any:
+    """Harness-local shape repair for models that miss the schema's size/shape bounds.
+
+    Not part of upstream: upstream rejects these and retries, which costs a call each
+    time and ends in a lossy deterministic fallback after three attempts. GLM-5.3
+    Flash over-runs ``head`` (256 characters) and leaves out ``flow`` often. Only
+    bounds are repaired here, never the content of other fields: ``head`` is clipped,
+    a missing ``flow`` (or a missing part of it) is filled from ``head``/``notes``,
+    over-long texts are clipped and over-long lists are cut to the schema maximum.
+    """
+    if not isinstance(payload, dict):
+        return payload
+    fixed = dict(payload)
+    head = fixed.get("head")
+    if isinstance(head, str):
+        fixed["head"] = _clip(head.strip(), 256)
+    notes = fixed.get("notes")
+    if isinstance(notes, list):
+        fixed["notes"] = [_clip(n, 1200) if isinstance(n, str) else n for n in notes[:8]]
+    if minimal:
+        return fixed
+    insights = fixed.get("insights")
+    if isinstance(insights, list):
+        fixed["insights"] = [_clip(n, 1200) if isinstance(n, str) else n for n in insights[:8]]
+    for key, size in (("entities", 24), ("resources", 32), ("domains", 8)):
+        if isinstance(fixed.get(key), list):
+            fixed[key] = fixed[key][:size]
+    flow = fixed.get("flow")
+    if flow is None or flow == "" or flow == {}:
+        flow = {}
+    if isinstance(flow, dict) and isinstance(fixed.get("head"), str):
+        first = next((n for n in fixed.get("notes") or [] if isinstance(n, str) and n), "")
+        last = next((n for n in reversed(fixed.get("notes") or []) if isinstance(n, str) and n), "")
+        defaults = {"intent": fixed["head"], "exploration": first, "outcome": last}
+        flow = {key: flow.get(key) if isinstance(flow.get(key), str) else defaults[key] for key in defaults} | {
+            key: value for key, value in flow.items() if key not in defaults
+        }
+        for key in defaults:
+            if isinstance(flow[key], str):
+                flow[key] = _clip(flow[key], 1200)
+        fixed["flow"] = flow
+    return fixed
+
+
 def parse_extraction(text: str, *, minimal: bool = False) -> MinimalMemoryExtraction:
-    """Provider-neutral JSON boundary; never repair or echo invalid model output."""
+    """Provider-neutral JSON boundary; never echo invalid model output.
+
+    Only size/shape bounds are repaired (see ``normalize_extraction_payload``).
+    """
     limit = MAX_MINIMAL_EXTRACTION_CHARACTERS if minimal else MAX_EXTRACTION_CHARACTERS
     if len(text) > limit:
         raise ExtractionValidationError(ExtractionFailure.OUTPUT_TOO_LARGE)
@@ -278,7 +334,7 @@ def parse_extraction(text: str, *, minimal: bool = False) -> MinimalMemoryExtrac
         raise ExtractionValidationError(ExtractionFailure.MALFORMED_JSON) from exc
     try:
         schema = MinimalMemoryExtraction if minimal else MemoryExtraction
-        return schema.model_validate(payload)
+        return schema.model_validate(normalize_extraction_payload(payload, minimal=minimal))
     except ValidationError as exc:
         raise ExtractionValidationError(
             ExtractionFailure.SCHEMA_VALIDATION_FAILED

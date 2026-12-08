@@ -30,6 +30,7 @@ against any other clock.
 {context_instructions}
 Return ONLY JSON matching OUTPUT_SCHEMA. Do not add keys. Empty strings/lists
 represent absent information; head, flow and notes are required when in the schema.
+head is one short line of at most 200 characters; flow always has intent, exploration and outcome.
 Keep the complete result within {output_limit} characters. Be concise.
 FLOW captures intent, exploration and outcome, including unresolved state.
 Notes capture actionable caveats, workarounds, constraints, decisions, corrections
