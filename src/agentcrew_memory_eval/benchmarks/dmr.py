@@ -109,7 +109,12 @@ class DMRAdapter:
     def answer_instructions(self, question: Question) -> str:
         return (
             "Answer with the short fact the question asks for, using the hydrated memory. "
-            "If the memory does not contain it, say that it is not mentioned."
+            "These are persona chats between two participants (User and Assistant) and the "
+            "question's \"you\" can refer to either of them: it was written about a personal "
+            "fact one participant shared, often the User's. If any record has a fact on the "
+            "asked topic, answer with it even when it is attributed to the other participant; "
+            "do not abstain because the speaker differs. "
+            "If no record covers the topic, say that it is not mentioned."
         )
 
     def abstain_text(self, question: Question) -> str:

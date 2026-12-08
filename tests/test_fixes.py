@@ -98,7 +98,7 @@ def test_conversational_filler_is_stopworded():
         "Hey, remember when we talked about the thing you said about hiking boots"
     )
     content = words - retrieval.STOP_WORDS
-    assert content == {"hiking", "boots"}
+    assert content == {"hiking", "boot"}  # plural folded for the coverage check
 
 
 def test_gate_defaults_are_recorded():
@@ -343,3 +343,12 @@ def test_consolidation_uses_session_time_and_the_merged_record_keeps_it(tmp_path
     times = collect_session_times(document)
     assert "3:10 pm on 20 June, 2023" in times
     assert "1:56 pm on 8 May, 2023" in times
+
+
+def test_gate_folds_plurals_and_comparison_filler():
+    q = retrieval._words("What is the other hobby you enjoy apart from grilling?")
+    evidence = retrieval._words("User enjoys grilling and gambling. Their hobbies include cooking")
+    assert {"hobby", "enjoy", "grilling"} <= q & evidence
+    assert not ({"other", "apart"} & q)
+    assert retrieval._fold_plural("hobbies") == "hobby"
+    assert retrieval._fold_plural("class") == "class" and retrieval._fold_plural("status") == "status"

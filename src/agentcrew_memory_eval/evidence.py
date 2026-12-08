@@ -54,6 +54,31 @@ class RecordView:
     lines: list[tuple[str, str]] = field(default_factory=list)
 
 
+_SPEAKER = re.compile(r"^\W*(user|assistant|speaker\s*[12])\b", re.IGNORECASE)
+
+
+def speaker_tag(text: str) -> str:
+    """"[user]" or "[assistant]" for a fact the record attributes to one chat
+    participant ("User likes...", "Assistant said..."), else "". Persona-chat
+    records carry the speaker as the first word of each fact."""
+    found = _SPEAKER.match(text)
+    if not found:
+        return ""
+    name = found.group(1).lower().replace(" ", "")
+    return {"speaker1": "[user]", "speaker2": "[assistant]"}.get(name, f"[{name}]")
+
+
+def tagged(text: str) -> str:
+    tag = speaker_tag(text)
+    return f"{tag} {text}" if tag else text
+
+
+def has_two_speakers(view: "RecordView") -> bool:
+    tags = {speaker_tag(text) for _, text in view.lines}
+    tags.discard("")
+    return len(tags) >= 2
+
+
 def _clean(text: str | None) -> str:
     return " ".join((text or "").split())
 
@@ -199,7 +224,7 @@ def selector_entry(
     matched = best_lines(view, stems, weights, lines, width, follow=2)
     if matched:
         out.append("   Best-matching facts:")
-        out.extend(f"   - {item}" for item in matched)
+        out.extend(f"   - {tagged(item)}" for item in matched)
     else:
         out.append("   Best-matching facts: none of the stored facts share the question's words")
     return "\n".join(out)
@@ -226,11 +251,15 @@ def hydrated_entry(
         )
     if view.head:
         out.append(f"Summary: {view.head}")
+    if has_two_speakers(view):
+        out.append(
+            "Speakers: [user] and [assistant] mark which chat participant each fact is attributed to."
+        )
     top = best_lines(view, stems, weights, 6, 420, follow=3)
     used = {text for text in top}
     if top:
         out.append("Facts most relevant to the question:")
-        out.extend(f"- {item}" for item in top)
+        out.extend(f"- {tagged(item)}" for item in top)
     spent = sum(len(x) for x in out)
     others = []
     for kind, text in view.lines:
@@ -240,7 +269,7 @@ def hydrated_entry(
             continue
         if spent + len(text) > budget:
             break
-        others.append(f"- {text}")
+        others.append(f"- {tagged(text)}")
         spent += len(text)
     if others:
         out.append("Other recorded facts:")

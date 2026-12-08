@@ -168,3 +168,26 @@ def test_selector_prompt_contains_matching_fact_lines_from_the_stored_record(tmp
     assert "Taylor Swift" in prompt
     assert "Session date: 2023-05-08" in prompt
     assert trace.discovered and trace.selected
+
+
+def test_record_view_tags_who_said_what_and_selector_prompt_mentions_participants():
+    from agentcrew_memory_eval.evidence import has_two_speakers, hydrated_entry, parse_record, speaker_tag, line_weights, query_stems
+    from agentcrew_memory_eval import answer as answer_module
+
+    assert speaker_tag("User's dogs are mini Australian shepherds") == "[user]"
+    assert speaker_tag("Assistant has a pug") == "[assistant]"
+    assert speaker_tag("Speaker 2 likes rock") == "[assistant]"
+    assert speaker_tag("Caroline adopted a dog") == ""
+    view = parse_record(
+        "r",
+        "<MEMORY><HEAD>h</HEAD><DATE>2023-01-01</DATE><CONVERSATION_NOTES>"
+        "<NOTE>User's dogs are mini Australian shepherds</NOTE>"
+        "<NOTE>Assistant has a pug</NOTE></CONVERSATION_NOTES></MEMORY>",
+    )
+    assert has_two_speakers(view)
+    stems = query_stems("What breed are your dogs?")
+    entry = hydrated_entry(1, view, stems, line_weights([view], stems))
+    assert "[user] User's dogs are mini Australian shepherds" in entry
+    assert "[assistant] Assistant has a pug" in entry
+    assert "Speakers: [user] and [assistant]" in entry
+    assert "attributed to the other participant" in answer_module._SELECT

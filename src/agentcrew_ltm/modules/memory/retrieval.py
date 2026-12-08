@@ -106,6 +106,13 @@ STOP_WORDS = frozenset(
         # Casual conversational filler in recall questions ("hey, remember that
         # time we talked about ... what was the thing you said"). These words
         # carry no retrievable content but inflate the coverage denominator.
+        # "the other hobby you enjoy apart from grilling": comparison filler
+        "other",
+        "another",
+        "apart",
+        "else",
+        "besides",
+        "except",
         "hey",
         "hi",
         "hello",
@@ -157,6 +164,16 @@ def _bounded(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+def _fold_plural(word: str) -> str:
+    """Fold simple plurals and 3rd-person -s so "hobbies"/"hobby" and "enjoys"/"enjoy"
+    count as the same word in the lexical coverage check. Used on both sides."""
+    if len(word) > 4 and word.endswith("ies"):
+        return word[:-3] + "y"
+    if len(word) > 3 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
+        return word[:-1]
+    return word
+
+
 def _words(text: str) -> set[str]:
     """Remove nonspacing marks; normalized ASCII needs no category scan."""
     normalized = unicodedata.normalize("NFD", normalize_text(text))
@@ -165,7 +182,11 @@ def _words(text: str) -> set[str]:
         if normalized.isascii()
         else "".join(c for c in normalized if unicodedata.category(c) != "Mn")
     )
-    return {word for word in re.findall(r"[^\W_]+", folded) if word not in STOP_WORDS}
+    return {
+        _fold_plural(word)
+        for word in re.findall(r"[^\W_]+", folded)
+        if word not in STOP_WORDS
+    }
 
 
 def _query_parts(text: str) -> tuple[tuple[str, ...], str]:

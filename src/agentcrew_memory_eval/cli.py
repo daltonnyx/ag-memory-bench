@@ -85,6 +85,11 @@ def _parser() -> argparse.ArgumentParser:
         "Lets two code versions evaluate the identical items. Single benchmark only.",
     )
     run.add_argument(
+        "--categories",
+        default=None,
+        help="Comma-separated question categories to keep (e.g. adversarial). Marks the run as a sample.",
+    )
+    run.add_argument(
         "--download",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -174,7 +179,18 @@ def _run_one(benchmark: str, args: argparse.Namespace, llm, output: Path, limit:
         samples = [by_id[item] for item in wanted]
     if not samples:
         raise SystemExit(f"{benchmark}: dataset produced no instances ({path})")
-    sample_run = limit is not None or args.max_questions is not None or bool(args.ids_file)
+    if args.categories:
+        from dataclasses import replace as _replace
+
+        keep = {item.strip() for item in args.categories.split(",") if item.strip()}
+        samples = [
+            _replace(sample, questions=tuple(q for q in sample.questions if q.category in keep))
+            for sample in samples
+        ]
+        samples = [sample for sample in samples if sample.questions]
+        if not samples:
+            raise SystemExit(f"--categories {sorted(keep)} matched no questions")
+    sample_run = bool(args.categories) or limit is not None or args.max_questions is not None or bool(args.ids_file)
     print(f"{benchmark}: {len(samples)} instance(s) from {path}")
     report = run_benchmark(
         adapter,

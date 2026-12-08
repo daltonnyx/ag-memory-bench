@@ -177,5 +177,88 @@ def test_answer_prompt_covers_speaker_looseness_and_ordering_questions(tmp_path)
     finally:
         service.shutdown()
     prompt = llm.answer_prompts[0]
-    assert "swapped between the user" in prompt
+    assert "does not reliably tell you which participant" in prompt and "[user] / [assistant]" in prompt
     assert "ordering questions" in prompt and "agree with the dates you wrote" in prompt
+
+
+def test_a_stated_answer_wins_over_a_confidence_of_none(tmp_path):
+    """Confidence 'none' with a substantive, unhedged answer is answered, not abstained."""
+    llm = Scripted(json.dumps({"reasoning": "user fact", "answer": "pottery", "confidence": "none"}))
+    service = _service(tmp_path, llm)
+    try:
+        text, trace = _ask(service, llm, "What class did I join?")
+    finally:
+        service.shutdown()
+    assert text == "pottery"
+    assert trace.stage_ended == "answered_despite_none"
+    assert trace.raw_answer == "pottery"
+
+
+@pytest.mark.parametrize(
+    "reply",
+    ["The information is not mentioned.", "No information available", "", "Unknown", "not specified in the records"],
+)
+def test_abstain_like_answers_abstain_whatever_the_confidence(tmp_path, reply):
+    llm = Scripted(json.dumps({"reasoning": "r", "answer": reply, "confidence": "medium"}))
+    service = _service(tmp_path, llm)
+    try:
+        text, trace = _ask(service, llm, "What class did I join?")
+    finally:
+        service.shutdown()
+    assert text == "No information available"
+    assert trace.stage_ended == "answerer_found_nothing_relevant"
+
+
+def test_prompt_lets_either_participant_answer_unless_the_question_contrasts_them(tmp_path):
+    llm = Scripted(json.dumps({"reasoning": "x", "answer": "club", "confidence": "high"}))
+    service = _service(tmp_path, llm)
+    try:
+        _ask(service, llm, "What class did you say you joined?")
+    finally:
+        service.shutdown()
+    prompt = llm.answer_prompts[0]
+    assert "whichever participant" in prompt and "explicitly contrasts the two" in prompt
+
+
+def test_empty_topic_facts_abstain_even_with_a_substantive_answer(tmp_path):
+    llm = Scripted(json.dumps({"topic_facts": [], "reasoning": "none on topic", "answer": "clay", "confidence": "medium"}))
+    service = _service(tmp_path, llm)
+    try:
+        text, trace = _ask(service, llm, "What class did I join?")
+    finally:
+        service.shutdown()
+    assert text == "No information available"
+    assert trace.stage_ended == "answerer_found_nothing_relevant"
+
+
+def test_topic_facts_from_either_speaker_license_an_answer_despite_none(tmp_path):
+    llm = Scripted(json.dumps({"topic_facts": ["[user] User joined a pottery class"], "reasoning": "r", "answer": "pottery", "confidence": "none"}))
+    service = _service(tmp_path, llm)
+    try:
+        text, trace = _ask(service, llm, "What class did you join?")
+    finally:
+        service.shutdown()
+    assert text == "pottery"
+    assert trace.stage_ended == "answered_despite_none"
+    assert trace.topic_facts == ["[user] User joined a pottery class"]
+
+
+def test_prompt_asks_for_topic_facts_before_the_answer(tmp_path):
+    llm = Scripted(json.dumps({"reasoning": "x", "answer": "club", "confidence": "high"}))
+    service = _service(tmp_path, llm)
+    try:
+        _ask(service, llm, "What class did I join?")
+    finally:
+        service.shutdown()
+    assert '"topic_facts"' in llm.answer_prompts[0]
+
+
+def test_prompt_keeps_named_people_distinct(tmp_path):
+    llm = Scripted(json.dumps({"reasoning": "x", "answer": "club", "confidence": "high"}))
+    service = _service(tmp_path, llm)
+    try:
+        _ask(service, llm, "What pottery class and pottery club did I start?")
+    finally:
+        service.shutdown()
+    prompt = llm.answer_prompts[0]
+    assert "A person" in prompt and "is not interchangeable" in prompt
