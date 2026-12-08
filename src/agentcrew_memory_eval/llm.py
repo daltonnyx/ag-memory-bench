@@ -411,8 +411,6 @@ class MockLLM(BaseLLMService):
 
     def _answer(self, prompt: str) -> str:
         question = _between(prompt, "<QUESTION>", "</QUESTION>")
-        # The question date is answer-prompt context, not words to match against
-        # the record's own Date line.
         evidence = _between(prompt, "<HYDRATED>", "</HYDRATED>")
         if "No memories found" in evidence or "Record unavailable" in evidence:
             abstain = _between(prompt, "<ABSTAIN>", "</ABSTAIN>").strip()
