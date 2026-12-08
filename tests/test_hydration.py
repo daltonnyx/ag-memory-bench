@@ -140,3 +140,18 @@ def test_answer_pipeline_end_to_end_uses_explicit_selection(tmp_path):
         service.shutdown()
     assert "Scout" in answer
     assert trace.unavailable == []
+
+
+def test_numbered_paragraphs_inside_a_record_do_not_split_its_block(service):
+    """A blank line then "2. " inside the record's XML used to cut the record short."""
+    detail = "Trip plan:\n\n1. Book the cabin\n\n2. Caught 12 largemouth bass last time\n\n3. Pack lures"
+    service._repository.upsert_record(_record("m1", detail=detail))
+    service._repository.upsert_record(_record("m2"))
+    out = asyncio.run(
+        _handler(service)(query="bass", detail="full", limit=3, memory_ids=["m1", "m2"])
+    )
+    blocks = answer_module._hydrated_blocks(out)
+    assert [b["id"] for b in blocks] == ["m1", "m2"]
+    view = parse_record(blocks[0]["id"], blocks[0]["record"])
+    assert any("12 largemouth bass" in text for _, text in view.lines)
+    assert "Original detail m2" in blocks[1]["record"]

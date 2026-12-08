@@ -222,7 +222,11 @@ _RECORD_TEXT = re.compile(
     r"\n   Record: (.*?)(?=\n   (?:ActionTrace|Resource|Matched because|Confidence|Conflict):|\Z)",
     re.DOTALL,
 )
-_BLOCK_SPLIT = re.compile(r"\n\n(?=\d+\. )")
+# A block header is "N. [citation]" (or "N. Memory ID: x" for an unavailable id)
+# followed by an indented field line. A bare
+# "\n\n\d+\. " also occurs inside a record (numbered paragraphs in INTENT/OUTCOME), and
+# splitting there cut the record's XML short so it could not be parsed.
+_BLOCK_SPLIT = re.compile(r"\n\n(?=\d+\. (?:\[[^\n]*\]|Memory ID:[^\n]*)\n   )")
 
 
 def _hydrated_blocks(hydrated: str) -> list[dict]:
