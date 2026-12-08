@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import shutil
+import sqlite3
 import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime
@@ -19,9 +20,9 @@ from agentcrew_ltm import (
     UPSTREAM_REPOSITORY,
 )
 from agentcrew_ltm.modules.memory.sqlite_service import SQLiteMemoryService
-from agentcrew_memory_eval.answer import answer_question
+from agentcrew_memory_eval.answer import answer_question_traced
 from agentcrew_memory_eval.benchmarks.base import Sample
-from agentcrew_memory_eval.ingest import ingest_sessions
+from agentcrew_memory_eval.ingest import QUESTION_SESSION, ingest_sessions
 from agentcrew_memory_eval.usage import Usage
 
 UPSTREAM = {
@@ -44,9 +45,14 @@ def _safe(value: str) -> str:
     return cleaned[:120] or "sample"
 
 
-def _question_records(sample: Sample, hypotheses: list[str]) -> list[dict]:
+def _question_records(
+    sample: Sample, hypotheses: list[str], traces: list[dict] | None = None
+) -> list[dict]:
     records = []
-    for question, hypothesis in zip(sample.questions, hypotheses, strict=True):
+    traces = traces or [None] * len(hypotheses)
+    for question, hypothesis, trace in zip(
+        sample.questions, hypotheses, traces, strict=True
+    ):
         records.append(
             {
                 "sample_id": sample.sample_id,
@@ -59,6 +65,7 @@ def _question_records(sample: Sample, hypotheses: list[str]) -> list[dict]:
                 "answer": question.answer,
                 "hypothesis": hypothesis,
                 "question_date": question.metadata.get("question_date"),
+                "answer_trace": trace,
             }
         )
     return records
@@ -76,34 +83,65 @@ def _judge_sample(adapter, llm, records: list[dict]) -> None:
         record["judge_label"] = judge_says_yes(reply)
 
 
-def evaluate_sample(adapter, llm, sample: Sample, work_dir: Path) -> dict:
+def copy_memory_store(source: Path, target: Path) -> None:
+    """Consistent copy of a finished SQLite memory store (handles a WAL file)."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    origin = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
+    try:
+        destination = sqlite3.connect(target)
+        try:
+            origin.backup(destination)
+        finally:
+            destination.close()
+    finally:
+        origin.close()
+
+
+def evaluate_sample(
+    adapter,
+    llm,
+    sample: Sample,
+    work_dir: Path,
+    *,
+    reuse_store: bool = False,
+) -> dict:
+    """Ingest (unless the store was copied in already), answer, judge and score.
+
+    With reuse_store the SQLite store in work_dir is used as it is. Only the
+    select and answer stages, then judging and scoring, run.
+    """
     work_dir.mkdir(parents=True, exist_ok=True)
     database = work_dir / "memory.sqlite"
     agent = _agent_name(sample.sample_id)
     before = llm.snapshot()
     service = SQLiteMemoryService(database, llm)
     try:
-        stored = ingest_sessions(service, sample.sessions, agent)
+        if reuse_store:
+            stored = 0
+            service.session_id = QUESTION_SESSION
+        else:
+            stored = ingest_sessions(service, sample.sessions, agent)
 
-        async def _answers() -> list[str]:
+        async def _answers() -> tuple[list[str], list[dict]]:
             hypotheses = []
+            traces = []
             for question in sample.questions:
-                hypotheses.append(
-                    await answer_question(
-                        service,
-                        llm,
-                        agent,
-                        question,
-                        instructions=adapter.answer_instructions(question),
-                        abstain=adapter.abstain_text(question),
-                    )
+                text, trace = await answer_question_traced(
+                    service,
+                    llm,
+                    agent,
+                    question,
+                    instructions=adapter.answer_instructions(question),
+                    abstain=adapter.abstain_text(question),
                 )
-            return hypotheses
+                hypotheses.append(text)
+                traces.append(trace.to_dict())
+            return hypotheses, traces
 
-        hypotheses = asyncio.run(_answers())
+        hypotheses, traces = asyncio.run(_answers())
     finally:
         service.shutdown()
-    records = _question_records(sample, hypotheses)
+    records = _question_records(sample, hypotheses, traces)
     _judge_sample(adapter, llm, records)
     if records:
         adapter.score(records)
@@ -114,6 +152,7 @@ def evaluate_sample(adapter, llm, sample: Sample, work_dir: Path) -> dict:
         "agent_name": agent,
         "sessions": len(sample.sessions),
         "turns_stored": stored,
+        "reused_store": reuse_store,
         "questions": records,
         "usage": usage.to_dict(),
     }
@@ -197,6 +236,14 @@ def render_summary(report: dict) -> str:
         lines.append(
             "This run used the mock LLM. It exercises the real SQLite memory engine offline and does not call Grok. Do not compare these scores to published numbers."
         )
+    if report.get("replay_of"):
+        lines += [
+            "",
+            f"Replay: select and answer re-run on the memory stores of `{report['replay_of']}`. "
+            "Nothing was re-ingested.",
+        ]
+        for item in report.get("skipped") or []:
+            lines.append(f"- skipped `{item['sample_id']}`: {item['reason']}")
     if report.get("errors"):
         lines += ["", "## Errors", ""]
         for error in report["errors"]:
@@ -215,8 +262,28 @@ def run_benchmark(
     sample_run: bool,
     model: str,
     provider: str,
+    reuse_store: Path | None = None,
 ) -> dict:
+    """Run a benchmark. With reuse_store, replay select and answer on that run's stores."""
     output_dir.mkdir(parents=True, exist_ok=True)
+    skipped: list[dict] = []
+    if reuse_store is not None:
+        usable = []
+        for sample in samples:
+            source_item = _load_done(
+                reuse_store / "items" / f"{_safe(sample.sample_id)}.json"
+            )
+            source_db = reuse_store / "work" / _safe(sample.sample_id) / "memory.sqlite"
+            if source_item is not None and source_db.exists():
+                usable.append(sample)
+            else:
+                skipped.append(
+                    {
+                        "sample_id": sample.sample_id,
+                        "reason": "no completed memory store in the source run",
+                    }
+                )
+        samples = usable
     items_dir = output_dir / "items"
     work_root = output_dir / "work"
     items_dir.mkdir(parents=True, exist_ok=True)
@@ -237,7 +304,14 @@ def run_benchmark(
         if work_dir.exists():
             shutil.rmtree(work_dir)
         try:
-            payload = evaluate_sample(adapter, llm, sample, work_dir)
+            if reuse_store is not None:
+                copy_memory_store(
+                    reuse_store / "work" / _safe(sample.sample_id) / "memory.sqlite",
+                    work_dir / "memory.sqlite",
+                )
+            payload = evaluate_sample(
+                adapter, llm, sample, work_dir, reuse_store=reuse_store is not None
+            )
         except Exception as exc:
             payload = {
                 "sample_id": sample.sample_id,
@@ -292,6 +366,8 @@ def run_benchmark(
         "metrics": metrics,
         "usage": usage.to_dict(),
         "errors": errors,
+        "replay_of": str(reuse_store) if reuse_store is not None else None,
+        "skipped": skipped,
         "items": question_rows,
     }
     (output_dir / "results.json").write_text(json.dumps(report, indent=2, ensure_ascii=False))

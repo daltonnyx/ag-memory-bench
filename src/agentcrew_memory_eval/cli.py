@@ -70,6 +70,14 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--cache-dir", type=Path, default=None)
     run.add_argument("--resume", action=argparse.BooleanOptionalAction, default=True)
     run.add_argument(
+        "--reuse-store",
+        type=Path,
+        default=None,
+        help="Replay only the select and answer stages (then judge and score) on the "
+        "SQLite memory stores of an earlier run's output directory. Nothing is re-ingested. "
+        "Single benchmark only; use the same --sample/--max-questions as that run.",
+    )
+    run.add_argument(
         "--download",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -161,6 +169,7 @@ def _run_one(benchmark: str, args: argparse.Namespace, llm, output: Path, limit:
         sample_run=sample_run,
         model=llm.model,
         provider=llm.provider_name,
+        reuse_store=args.reuse_store,
     )
     print(f"{benchmark}: wrote {output / 'summary.md'}")
     return report
@@ -168,6 +177,11 @@ def _run_one(benchmark: str, args: argparse.Namespace, llm, output: Path, limit:
 
 def _cmd_run(args: argparse.Namespace) -> int:
     limit = _limit(args)
+    if args.reuse_store is not None:
+        if args.benchmark == "all":
+            raise SystemExit("--reuse-store works with one --benchmark, not all.")
+        if not (args.reuse_store / "work").is_dir():
+            raise SystemExit(f"{args.reuse_store} has no work/ directory of memory stores.")
     provider = _provider(args)
     model = args.model or (DEFAULT_MODEL if provider == "grok" else "mock")
     if args.concurrency < 1 or args.llm_concurrency < 1:
