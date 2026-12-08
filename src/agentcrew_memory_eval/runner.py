@@ -71,12 +71,17 @@ def _question_records(
     return records
 
 
+# 16 tokens truncated a GLM reply once; the judge only needs a yes/no, but a
+# reasoning-prone model can spend a few tokens before it.
+JUDGE_MAX_TOKENS = 64
+
+
 def _judge_sample(adapter, llm, records: list[dict]) -> None:
     if not hasattr(adapter, "judge_prompt"):
         return
     for record in records:
         prompt = adapter.judge_prompt(record)
-        reply = asyncio.run(llm.process_message(prompt, temperature=0, max_tokens=16))
+        reply = asyncio.run(llm.process_message(prompt, temperature=0, max_tokens=JUDGE_MAX_TOKENS))
         from agentcrew_memory_eval.scoring import judge_says_yes
 
         record["judge_response"] = reply

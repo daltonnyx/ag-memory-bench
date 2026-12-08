@@ -22,6 +22,8 @@ LIST_PRICES: dict[str, tuple[float, float]] = {
     "grok-4.20": (2.00, 6.00),
     "grok-3": (3.00, 15.00),
     "grok-3-mini": (0.30, 0.50),
+    # DeepInfra list price, 2026-12-08 (cached reads $0.03/Mtok are not modelled).
+    "zai-org/GLM-5.3-Flash": (0.15, 0.50),
 }
 
 DEFAULT_MODEL = "grok-4.1-fast-non-reasoning"

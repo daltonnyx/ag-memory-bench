@@ -16,7 +16,7 @@ from agentcrew_memory_eval.benchmarks.dmr import DMRAdapter
 from agentcrew_memory_eval.benchmarks.download import DMR_URL, LOCOMO_URL, LONGMEMEVAL_URLS, download
 from agentcrew_memory_eval.benchmarks.locomo import LoCoMoAdapter
 from agentcrew_memory_eval.benchmarks.longmemeval import LongMemEvalAdapter
-from agentcrew_memory_eval.llm import build_llm
+from agentcrew_memory_eval.llm import DEEPINFRA_DEFAULT_MODEL, build_llm
 from agentcrew_memory_eval.runner import render_index, run_benchmark
 from agentcrew_memory_eval.usage import DEFAULT_MODEL
 
@@ -62,7 +62,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     run.add_argument("--concurrency", type=int, default=2, help="Conversations evaluated in parallel")
     run.add_argument("--llm-concurrency", type=int, default=4, help="Simultaneous Grok requests")
-    run.add_argument("--provider", choices=["grok", "mock"], default=None)
+    run.add_argument("--provider", choices=["grok", "deepinfra", "mock"], default=None)
     run.add_argument("--model", default=None, help=f"Grok model id (default {DEFAULT_MODEL})")
     run.add_argument("--output", type=Path, default=None)
     run.add_argument("--data", type=Path, default=None, help="Dataset file when running one benchmark")
@@ -215,7 +215,11 @@ def _cmd_run(args: argparse.Namespace) -> int:
         if not (args.reuse_store / "work").is_dir():
             raise SystemExit(f"{args.reuse_store} has no work/ directory of memory stores.")
     provider = _provider(args)
-    model = args.model or (DEFAULT_MODEL if provider == "grok" else "mock")
+    model = args.model or (
+        DEFAULT_MODEL if provider == "grok"
+        else DEEPINFRA_DEFAULT_MODEL if provider == "deepinfra"
+        else "mock"
+    )
     if args.concurrency < 1 or args.llm_concurrency < 1:
         raise SystemExit("concurrency must be at least 1")
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
@@ -227,7 +231,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
     llm = build_llm(
         provider,
         model,
-        cache_dir=cache if provider == "grok" else None,
+        cache_dir=cache if provider in ("grok", "deepinfra") else None,
         max_concurrency=args.llm_concurrency,
     )
     names = list(ADAPTERS) if args.benchmark == "all" else [args.benchmark]

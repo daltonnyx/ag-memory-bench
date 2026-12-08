@@ -23,6 +23,10 @@ from agentcrew_ltm.modules.llm.base import BaseLLMService, LLMResponseError
 from agentcrew_memory_eval.usage import DEFAULT_MODEL, Usage, estimate_cost
 
 XAI_BASE_URL = "https://api.x.ai/v1"
+DEEPINFRA_BASE_URL = "https://api.deepinfra.com/v1/openai"
+DEEPINFRA_DEFAULT_MODEL = "zai-org/GLM-5.3-Flash"
+
+_THINK = re.compile(r"<think>.*?(?:</think>|\Z)", re.DOTALL | re.IGNORECASE)
 _STOP = frozenset(
     "a an the and or of to in on for with from at by as is are was were be been being "
     "what when where who why how which that this those these did do does your you i me my "
@@ -82,15 +86,19 @@ class GrokLLM(BaseLLMService):
         max_concurrency: int = 4,
         timeout: float = 120.0,
         base_url: str = XAI_BASE_URL,
+        provider_name: str = "xai",
+        key_env: str = "XAI_API_KEY",
+        extra_body: dict | None = None,
     ):
-        key = api_key if api_key is not None else os.environ.get("XAI_API_KEY", "")
+        key = api_key if api_key is not None else os.environ.get(key_env, "")
         if not key:
             raise RuntimeError(
-                "XAI_API_KEY is not set. Export it, or pass --provider mock for an offline run."
+                f"{key_env} is not set. Export it, or pass --provider mock for an offline run."
             )
-        self.provider_name = "xai"
+        self.provider_name = provider_name
+        self._extra_body = dict(extra_body or {})
         self.model = model
-        self._service_family = "xai"
+        self._service_family = provider_name
         self._api_key = key
         self._base_url = base_url.rstrip("/")
         self._cache = cache
@@ -157,6 +165,7 @@ class GrokLLM(BaseLLMService):
             "temperature": temperature,
             "max_tokens": max_tokens,
             "messages": messages,
+            "extra": self._extra_body,
         }
         key = _cache_key(cache_payload)
         if self._cache is not None:
@@ -170,6 +179,7 @@ class GrokLLM(BaseLLMService):
             "messages": messages,
             "temperature": temperature,
             "max_tokens": max_tokens,
+            **self._extra_body,
         }
         with self._semaphore:
             response = self._post_with_retries(body)
@@ -179,6 +189,9 @@ class GrokLLM(BaseLLMService):
         text = message.get("content") or ""
         if not isinstance(text, str):
             text = str(text)
+        # Reasoning models may leave <think>...</think> in the content when it is
+        # not split into reasoning_content; it would break JSON parsing.
+        text = _THINK.sub("", text).strip()
         finish = choice.get("finish_reason")
         usage_block = payload.get("usage") or {}
         input_tokens = int(usage_block.get("prompt_tokens") or 0)
@@ -216,14 +229,14 @@ class GrokLLM(BaseLLMService):
                 time.sleep(min(8.0, 0.5 * 2**attempt))
                 continue
             if response.status_code in {429, 500, 502, 503, 504}:
-                last_error = LLMResponseError(f"xAI HTTP {response.status_code}")
+                last_error = LLMResponseError(f"{self.provider_name} HTTP {response.status_code}")
                 time.sleep(min(8.0, 0.5 * 2**attempt))
                 continue
             if response.status_code >= 400:
                 detail = response.text[:300]
-                raise LLMResponseError(f"xAI HTTP {response.status_code}: {detail}")
+                raise LLMResponseError(f"{self.provider_name} HTTP {response.status_code}: {detail}")
             return response
-        raise LLMResponseError(f"xAI request failed after retries: {last_error}")
+        raise LLMResponseError(f"{self.provider_name} request failed after retries: {last_error}")
 
 
 _METADATA_LINE = re.compile(
@@ -467,4 +480,15 @@ def build_llm(
     if provider == "mock":
         return MockLLM(model=model)
     cache = DiskCache(cache_dir) if cache_dir is not None else None
+    if provider == "deepinfra":
+        return GrokLLM(
+            model=model or DEEPINFRA_DEFAULT_MODEL,
+            cache=cache,
+            max_concurrency=max_concurrency,
+            base_url=DEEPINFRA_BASE_URL,
+            provider_name="deepinfra",
+            key_env="DEEPINFRA_API_KEY",
+            # GLM-5.3 thinks by default; reasoning tokens are billed as output.
+            extra_body={"thinking": {"type": "disabled"}},
+        )
     return GrokLLM(model=model, cache=cache, max_concurrency=max_concurrency)
