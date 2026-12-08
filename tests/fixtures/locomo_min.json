@@ -1,0 +1,39 @@
+[
+  {
+    "sample_id": "fixture-1",
+    "conversation": {
+      "speaker_a": "Caroline",
+      "speaker_b": "Melanie",
+      "session_1_date_time": "1:00 pm on 7 May, 2023",
+      "session_1": [
+        {"speaker": "Caroline", "dia_id": "D1:1", "text": "I adopted a dog named Scout yesterday."},
+        {"speaker": "Melanie", "dia_id": "D1:2", "text": "Scout is a lovely name for a dog."}
+      ],
+      "session_2_date_time": "3:00 pm on 20 June, 2023",
+      "session_2": [
+        {"speaker": "Caroline", "dia_id": "D2:1", "text": "Scout and I went hiking in June."},
+        {"speaker": "Melanie", "dia_id": "D2:2", "text": "Hiking with Scout sounds fun."}
+      ]
+    },
+    "qa": [
+      {
+        "question": "What dog did Caroline adopt?",
+        "answer": "Scout",
+        "evidence": ["D1:1"],
+        "category": 4
+      },
+      {
+        "question": "When did Caroline go hiking with Scout?",
+        "answer": "June",
+        "evidence": ["D2:1"],
+        "category": 2
+      },
+      {
+        "question": "What is Caroline's favorite spaceship?",
+        "answer": "",
+        "adversarial_answer": "Apollo",
+        "category": 5
+      }
+    ]
+  }
+]

@@ -1,0 +1,31 @@
+AgentCrew long-term memory evaluation
+Copyright 2025 Saigon Technology (vendored memory engine)
+and the authors of this evaluation harness.
+
+This project includes source from AgentCrew, an Apache-2.0 project:
+
+  Repository: https://github.com/saigontechnology/AgentCrew
+  PyPI: agentcrew-ai
+  Commit copied: ab70078ea1cf9fd3c65122dd60b11815e283bc40
+  Commit date: 2026-12-07
+  Commit subject: fix: register MCP tools on the activating agent instance
+  Memory behavior through: afd1b9c7991499265cec71db1da9ac6c41c405f9
+    fix(memory): isolate project agent extraction and task sessions
+
+The vendored files live under src/agentcrew_ltm/modules/memory,
+src/agentcrew_ltm/modules/prompts/constants.py, and
+src/agentcrew_ltm/modules/events/hooks.py. They keep AgentCrew's
+SQLite memory behavior: turn extraction, session merge, consolidation,
+and FTS retrieval (discover, select, hydrate). The ChromaDB persistence
+adapter and embedding providers were removed and are not used.
+
+AgentCrew is Copyright 2025 Saigon Technology and licensed under the
+Apache License, Version 2.0. A copy of that license is in LICENSE.
+
+The evaluation adapters, Grok client, and CLI in
+src/agentcrew_memory_eval are released under the same Apache License,
+Version 2.0.
+
+LoCoMo, LongMemEval, and MSC-Self-Instruct (Deep Memory Retrieval) are
+separate datasets. This repository does not redistribute them. Download
+them with the CLI and follow each dataset's own terms.

@@ -1,0 +1,38 @@
+[
+  {
+    "question_id": "fixture-dog",
+    "question_type": "single-session-user",
+    "question": "What is the name of my dog?",
+    "answer": "Scout",
+    "question_date": "2023/06/21",
+    "haystack_session_ids": ["sess-a", "sess-b"],
+    "haystack_dates": ["2023/05/07", "2023/06/20"],
+    "haystack_sessions": [
+      [
+        {"role": "user", "content": "I adopted a dog named Scout."},
+        {"role": "assistant", "content": "Scout is a lovely name."}
+      ],
+      [
+        {"role": "user", "content": "I bought new hiking boots."},
+        {"role": "assistant", "content": "Enjoy the trails."}
+      ]
+    ],
+    "answer_session_ids": ["sess-a"]
+  },
+  {
+    "question_id": "fixture-ship_abs",
+    "question_type": "single-session-user",
+    "question": "What is my spaceship called?",
+    "answer": "The conversation does not mention a spaceship.",
+    "question_date": "2023/06/21",
+    "haystack_session_ids": ["sess-a"],
+    "haystack_dates": ["2023/05/07"],
+    "haystack_sessions": [
+      [
+        {"role": "user", "content": "I adopted a dog named Scout."},
+        {"role": "assistant", "content": "Scout is a lovely name."}
+      ]
+    ],
+    "answer_session_ids": []
+  }
+]
