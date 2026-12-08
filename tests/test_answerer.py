@@ -167,3 +167,15 @@ def test_abstains_when_the_answerer_reports_no_relevant_fact_even_if_it_wrote_an
     assert text == "No information available"
     assert trace.stage_ended == "answerer_found_nothing_relevant"
     assert trace.selected, "records were retrieved, so only the answerer decided to abstain"
+
+
+def test_answer_prompt_covers_speaker_looseness_and_ordering_questions(tmp_path):
+    llm = Scripted(json.dumps({"reasoning": "x", "answer": "club", "confidence": "high"}))
+    service = _service(tmp_path, llm)
+    try:
+        _ask(service, llm, "What pottery class and pottery club did I start?")
+    finally:
+        service.shutdown()
+    prompt = llm.answer_prompts[0]
+    assert "swapped between the user" in prompt
+    assert "ordering questions" in prompt and "agree with the dates you wrote" in prompt
