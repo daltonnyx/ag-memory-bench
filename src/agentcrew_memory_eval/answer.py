@@ -98,10 +98,14 @@ async def answer_question(
 ) -> str:
     context = MemoryToolContext(agent_name=agent_name, memory_service=service)
     search = get_memory_retrieve_tool_handler(context)
-    asked = question.question.strip()
+    # Search uses the question text only. A question date is context for the
+    # selector and answerer; appending it to the search query adds date tokens
+    # that dilute the lexical coverage gate.
+    search_query = question.question.strip()
+    asked = search_query
     if question.metadata.get("question_date"):
-        asked = f"{asked}\nQuestion date: {question.metadata['question_date']}"
-    discovery = await search(query=asked, detail="summary", limit=8)
+        asked = f"{search_query}\nQuestion date: {question.metadata['question_date']}"
+    discovery = await search(query=search_query, detail="summary", limit=8)
     if not isinstance(discovery, str) or "Memory ID:" not in discovery:
         return abstain
     allowed = _discovered_ids(discovery)
@@ -118,7 +122,7 @@ async def answer_question(
     )
     chosen = _parse_ids(selector, allowed) or allowed[:3]
     hydrated = await search(
-        query=asked,
+        query=search_query,
         detail="full",
         limit=max(1, len(chosen)),
         memory_ids=chosen,

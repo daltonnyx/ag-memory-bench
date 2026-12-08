@@ -103,8 +103,53 @@ STOP_WORDS = frozenset(
         "tell",
         "recorded",
         "recalled",
+        # Casual conversational filler in recall questions ("hey, remember that
+        # time we talked about ... what was the thing you said"). These words
+        # carry no retrievable content but inflate the coverage denominator.
+        "hey",
+        "hi",
+        "hello",
+        "remember",
+        "talked",
+        "talk",
+        "talking",
+        "mention",
+        "mentions",
+        "mentioned",
+        "thing",
+        "things",
+        "said",
+        "say",
+        "says",
+        "told",
+        "one",
+        "ones",
+        "yeah",
+        "ok",
+        "okay",
+        "well",
+        "really",
+        "actually",
+        "anyway",
     ]
 )
+
+# Lexical admission. A record is admitted when its matched units cover at least
+# LEXICAL_COVERAGE_MIN of the query's content words (unchanged upstream rule),
+# or when it matches at least SOFT_OVERLAP_MIN distinct content words and covers
+# at least SOFT_COVERAGE_MIN. The soft path lets long questions that share
+# several specific terms through without admitting single-name matches.
+LEXICAL_COVERAGE_MIN = 0.35
+SOFT_COVERAGE_MIN = 0.25
+SOFT_OVERLAP_MIN = 3
+
+
+def _lexical_coverage_ok(overlap: int, coverage: float) -> bool:
+    if overlap <= 0:
+        return False
+    if coverage >= LEXICAL_COVERAGE_MIN:
+        return True
+    return overlap >= SOFT_OVERLAP_MIN and coverage >= SOFT_COVERAGE_MIN
 QUERY_TOKEN = re.compile(r"https?://[^\s<>\"']+|[^\W_]+(?:[._:/-][^\W_]+)*", re.UNICODE)
 
 
@@ -193,7 +238,9 @@ class MemorySearchCoordinator:
             kind_match = bool(set(record.kinds) & set(query.kinds))
             lexical_ok = bool(lexical) and (
                 exact_id
-                or bool(overlap and coverage * (1.1 if kind_match else 1) >= 0.35)
+                or _lexical_coverage_ok(
+                    overlap, coverage * (1.1 if kind_match else 1)
+                )
             )
             qualified.append(
                 (entries, lexical, coverage, exact_id, lexical_ok, kind_match)

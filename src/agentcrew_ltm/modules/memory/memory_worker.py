@@ -27,6 +27,12 @@ from .memory_record_builder import (
     build_consolidation_query,
     parse_xml_block,
 )
+from .session_time import (
+    collect_session_times,
+    ensure_session_time_notes,
+    prefer_session_date,
+    prompt_current_date,
+)
 
 if TYPE_CHECKING:
     from agentcrew_ltm.modules.llm.base import BaseLLMService
@@ -219,17 +225,30 @@ class MemoryWorker:
             if merged_document is not None or ids_to_supersede:
                 from .resources import enforce_resources
 
+                source_documents = [
+                    built.document,
+                    *(
+                        candidate["document"]
+                        for candidate in candidates
+                        if candidate["id"] in ids_to_supersede
+                    ),
+                ]
                 merged_document = enforce_resources(
                     merged_document or built.document,
                     (),
-                    (
-                        built.document,
-                        *(
-                            candidate["document"]
-                            for candidate in candidates
-                            if candidate["id"] in ids_to_supersede
-                        ),
-                    ),
+                    tuple(source_documents),
+                )
+                # Keep every source session time in the surviving document, and
+                # stamp DATE with the current conversation's session time.
+                session_times = collect_session_times(*source_documents)
+                current_session_time = operation_data.get("session_time")
+                if current_session_time:
+                    session_times = [current_session_time, *session_times]
+                merged_document = ensure_session_time_notes(
+                    merged_document, session_times
+                )
+                merged_document = prefer_session_date(
+                    merged_document, current_session_time
                 )
                 self._persistence.apply_consolidation(
                     operation_data, built, memory_id, merged_document, ids_to_supersede
@@ -260,7 +279,11 @@ class MemoryWorker:
 
         prompt = (
             CONSOLIDATION_PROMPT.replace(
-                "{current_date}", datetime.now(UTC).strftime("%Y-%m-%d")
+                "{current_date}",
+                prompt_current_date(
+                    operation_data.get("session_time"),
+                    datetime.now(UTC).strftime("%Y-%m-%d"),
+                ),
             )
             .replace("{current_memory}", built.document)
             .replace("{existing_memories}", candidates_xml)

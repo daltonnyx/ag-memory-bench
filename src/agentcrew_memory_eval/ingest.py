@@ -51,6 +51,7 @@ def ingest_sessions(
                 assistants,
                 agent_name=agent_name,
                 session_id=session.session_id,
+                session_time=session.when,
             )
             if not queued:
                 raise RuntimeError(f"memory queue rejected a turn in {session.session_id}")

@@ -36,6 +36,13 @@ from agentcrew_ltm.modules.prompts.constants import (
 )
 
 from .memopad import MemopadCandidate, parse_memopad_candidates
+from .session_time import (
+    ensure_session_time_notes,
+    parse_session_time,
+    prefer_session_date,
+    prompt_current_date,
+    session_date_label,
+)
 
 if TYPE_CHECKING:
     from agentcrew_ltm.modules.llm.base import BaseLLMService
@@ -278,13 +285,20 @@ def parse_extraction(text: str, *, minimal: bool = False) -> MinimalMemoryExtrac
         ) from exc
 
 
+def _record_date(session_time: str | None) -> str:
+    """Calendar date for the record: the conversation's session time when known."""
+    return session_date_label(session_time) or datetime.now(UTC).strftime("%Y-%m-%d")
+
+
 def _extracted_memory(
-    payload: MinimalMemoryExtraction, captured: tuple
+    payload: MinimalMemoryExtraction,
+    captured: tuple,
+    session_time: str | None = None,
 ) -> dict[str, Any]:
     """Map validated semantic fields to canonical XML keys; URIs are app-owned."""
     memory: dict[str, Any] = {
         "HEAD": payload.head,
-        "DATE": datetime.now(UTC).strftime("%Y-%m-%d"),
+        "DATE": _record_date(session_time),
         "CONVERSATION_NOTES": {"NOTE": payload.notes},
     }
     if isinstance(payload, MemoryExtraction):
@@ -428,11 +442,13 @@ def _preserve_previous(
 
 
 def _fallback_memory(
-    user_message: str, assistant_response_for_memory: str
+    user_message: str,
+    assistant_response_for_memory: str,
+    session_time: str | None = None,
 ) -> dict[str, Any]:
     return {
         "MEMORY": {
-            "DATE": datetime.now(UTC).strftime("%Y-%m-%d"),
+            "DATE": _record_date(session_time),
             "CONVERSATION_NOTES": {
                 "NOTE": [
                     "".join(
@@ -490,6 +506,7 @@ class MemoryRecordBuilder:
             f"[Assistant message {index}]\n{message}"
             for index, message in enumerate(assistant_messages, start=1)
         )
+        session_time = operation_data.get("session_time") or None
 
         from .resources import enforce_resources
 
@@ -533,7 +550,9 @@ class MemoryRecordBuilder:
                         ensure_ascii=False,
                     )
                     analyzed_prompt = PRE_ANALYZE_PROMPT.format(
-                        current_date=datetime.now(UTC).strftime("%Y-%m-%d"),
+                        current_date=prompt_current_date(
+                            session_time, datetime.now(UTC).strftime("%Y-%m-%d")
+                        ),
                         context_instructions=instructions,
                         conversation_context=previous,
                         conversation_turn=evidence,
@@ -574,7 +593,7 @@ class MemoryRecordBuilder:
                         raise ExtractionValidationError(category)
                     category = ExtractionFailure.SCHEMA_VALIDATION_FAILED
                     payload = parse_extraction(analyzed_text, minimal=minimal)
-                    memory_data = _extracted_memory(payload, captured)
+                    memory_data = _extracted_memory(payload, captured, session_time)
                     memopad_candidates = (
                         tuple(payload.memopad)
                         if isinstance(payload, MemoryExtraction)
@@ -621,7 +640,9 @@ class MemoryRecordBuilder:
                         await asyncio.sleep(0.1 * attempt)
 
         if memory_data is None:
-            memory_data = _fallback_memory(user_message, assistant_response_for_memory)
+            memory_data = _fallback_memory(
+                user_message, assistant_response_for_memory, session_time
+            )
 
         after_envelope: dict[str, Any] = {
             "memory_data": memory_data,
@@ -635,7 +656,12 @@ class MemoryRecordBuilder:
             memory_data = modified["memory_data"]
 
         memory_data = _preserve_previous(memory_data, session_context, entity_updates)
-        timestamp = datetime.now(UTC).timestamp()
+        session_clock = parse_session_time(session_time)
+        timestamp = (
+            session_clock.timestamp()
+            if session_clock is not None
+            else datetime.now(UTC).timestamp()
+        )
         memory_header = memory_data["MEMORY"].get("HEAD", None)
         try:
             conversation_document = xmltodict.unparse(
@@ -660,7 +686,9 @@ class MemoryRecordBuilder:
             )
             failure = None
             memory_data = _preserve_previous(
-                _fallback_memory(user_message, assistant_response_for_memory),
+                _fallback_memory(
+                    user_message, assistant_response_for_memory, session_time
+                ),
                 session_context,
             )
             conversation_document = enforce_resources(
@@ -677,6 +705,13 @@ class MemoryRecordBuilder:
                 response_characters=response_characters,
                 exception_class=exception_class,
                 final=True,
+            )
+        if session_time:
+            conversation_document = prefer_session_date(
+                conversation_document, session_time
+            )
+            conversation_document = ensure_session_time_notes(
+                conversation_document, [session_time]
             )
         memory_data = xmltodict.parse(conversation_document)
         memory_header = memory_data["MEMORY"].get("HEAD")

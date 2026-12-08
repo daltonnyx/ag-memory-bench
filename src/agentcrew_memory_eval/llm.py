@@ -226,6 +226,12 @@ class GrokLLM(BaseLLMService):
         raise LLMResponseError(f"xAI request failed after retries: {last_error}")
 
 
+_METADATA_LINE = re.compile(
+    r"^(?:Memory ID|Citation|Date|Source working directory|Kind|Confidence|"
+    r"Matched because|ActionTrace|Record|Found relevant memories|Treat these results)\b"
+)
+
+
 _STRUCTURAL = frozenset(
     "session note head flow intent exploration outcome insight insights entity "
     "entities domain memory date user assistant speaker record citation kind "
@@ -236,6 +242,14 @@ _STRUCTURAL = frozenset(
 def extractive_answer(question: str, evidence: str) -> str:
     """Pick a short span from hydrated memory. Used only by the mock LLM."""
     evidence = re.sub(r"<[^>]+>", " ", evidence)
+    # Tool metadata lines (record id, citation, stored date, trace) are not
+    # memory content; skip them so a question date in the prompt cannot make
+    # the mock pick the record's "Date:" line.
+    evidence = "\n".join(
+        line
+        for line in evidence.splitlines()
+        if not _METADATA_LINE.match(line.strip())
+    )
     question_words = {
         word
         for word in re.findall(r"[A-Za-z0-9']+", question.lower())
@@ -397,6 +411,8 @@ class MockLLM(BaseLLMService):
 
     def _answer(self, prompt: str) -> str:
         question = _between(prompt, "<QUESTION>", "</QUESTION>")
+        # The question date is answer-prompt context, not words to match against
+        # the record's own Date line.
         evidence = _between(prompt, "<HYDRATED>", "</HYDRATED>")
         if "No memories found" in evidence or "Record unavailable" in evidence:
             abstain = _between(prompt, "<ABSTAIN>", "</ABSTAIN>").strip()

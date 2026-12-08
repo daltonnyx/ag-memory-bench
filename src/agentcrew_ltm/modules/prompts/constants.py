@@ -24,6 +24,9 @@ PRE_ANALYZE_PROMPT = """
 <INSTRUCTIONS>
 Extract the current conversation turn as one JSON object, never XML.
 Date: {current_date}
+This date is when the conversation happened. Resolve relative expressions such as
+"yesterday", "last week", "last year" and "this month" against this date, not
+against any other clock.
 {context_instructions}
 Return ONLY JSON matching OUTPUT_SCHEMA. Do not add keys. Empty strings/lists
 represent absent information; head, flow and notes are required when in the schema.
@@ -112,6 +115,10 @@ Processing: Snippet C might be discarded (tangential). Snippet A is older; if B 
 CONSOLIDATION_PROMPT = """
 You are a memory consolidation system for agent "{agent_name}".
 Current date: {current_date}
+This date is when the current conversation happened. Resolve relative expressions
+such as "yesterday", "last week", "last year" and "this month" against the session
+time recorded in the memory being resolved, and keep every existing
+"Session time: ..." note. Do not replace a recorded session date with a later clock date.
 
 A new memory was just stored:
 <CURRENT_MEMORY>

@@ -184,6 +184,7 @@ class SQLiteMemoryService(BaseMemoryService):
         session_id: str | None = None,
         *,
         action_trace: ActionTrace | None = None,
+        session_time: str | None = None,
     ) -> list[str]:
         from .resources import snapshot_resources
 
@@ -201,6 +202,7 @@ class SQLiteMemoryService(BaseMemoryService):
             "agent_name": agent_name,
             "session_id": self.session_id if session_id is None else session_id,
             "timestamp": datetime.now(UTC).isoformat(),
+            "session_time": session_time,
             "cwd": os.getcwd(),
         }
         receipt = {"operation_id": operation_id, "status": "queued"}
