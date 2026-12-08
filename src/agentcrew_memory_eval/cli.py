@@ -78,6 +78,13 @@ def _parser() -> argparse.ArgumentParser:
         "Single benchmark only; use the same --sample/--max-questions as that run.",
     )
     run.add_argument(
+        "--ids-file",
+        type=Path,
+        default=None,
+        help="Run only the instances whose sample id is listed (one per line). "
+        "Lets two code versions evaluate the identical items. Single benchmark only.",
+    )
+    run.add_argument(
         "--download",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -155,10 +162,19 @@ def _run_one(benchmark: str, args: argparse.Namespace, llm, output: Path, limit:
         _resolve_data(benchmark, args.split, args),
         download_missing=args.download,
     )
-    samples = adapter.load(path, limit=limit, max_questions=args.max_questions)
+    samples = adapter.load(
+        path, limit=None if args.ids_file else limit, max_questions=args.max_questions
+    )
+    if args.ids_file:
+        wanted = [line.strip() for line in args.ids_file.read_text().splitlines() if line.strip()]
+        by_id = {sample.sample_id: sample for sample in samples}
+        missing = [item for item in wanted if item not in by_id]
+        if missing:
+            raise SystemExit(f"--ids-file lists unknown ids: {missing[:5]}")
+        samples = [by_id[item] for item in wanted]
     if not samples:
         raise SystemExit(f"{benchmark}: dataset produced no instances ({path})")
-    sample_run = limit is not None or args.max_questions is not None
+    sample_run = limit is not None or args.max_questions is not None or bool(args.ids_file)
     print(f"{benchmark}: {len(samples)} instance(s) from {path}")
     report = run_benchmark(
         adapter,

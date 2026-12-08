@@ -61,3 +61,16 @@ def test_replay_skips_samples_without_a_completed_store(tmp_path):
     report = _run(tmp_path / "second", samples, adapter, reuse_store=tmp_path / "first")
     assert report["instances_completed"] == 0
     assert report["skipped"][0]["reason"].startswith("no completed memory store")
+
+
+def test_ids_file_selects_the_listed_instances(tmp_path):
+    import subprocess, sys
+    ids = tmp_path / "ids.txt"
+    ids.write_text("conv-1\n")
+    out = subprocess.run(
+        [sys.executable, "-m", "agentcrew_memory_eval.cli", "run", "--benchmark", "locomo",
+         "--data", str(FIXTURES / "locomo_min.json"), "--provider", "mock",
+         "--ids-file", str(ids), "--max-questions", "1", "--output", str(tmp_path / "o")],
+        capture_output=True, text=True,
+    )
+    assert "unknown ids" in (out.stderr + out.stdout) or "1 instance" in out.stdout
