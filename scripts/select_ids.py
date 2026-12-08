@@ -10,8 +10,10 @@ import random
 from pathlib import Path
 
 
-def lme_ids(path: Path, rng: random.Random, per_type: int, abstention: int) -> list[str]:
-    entries = json.loads(path.read_text())
+def lme_ids(
+    path: Path, rng: random.Random, per_type: int, abstention: int, exclude: set[str] = frozenset()
+) -> list[str]:
+    entries = [e for e in json.loads(path.read_text()) if str(e["question_id"]) not in exclude]
     by_type: dict[str, list[str]] = {}
     abstain: list[str] = []
     for entry in entries:
@@ -40,10 +42,17 @@ def main() -> None:
     parser.add_argument("--lme-per-type", type=int, default=2)
     parser.add_argument("--lme-abstention", type=int, default=3)
     parser.add_argument("--dmr", type=int, default=10)
+    parser.add_argument("--exclude", type=Path, default=None, help="ids file whose LongMemEval ids must not be reused")
+    parser.add_argument("--name", default="", help="suffix for a second LongMemEval batch, e.g. -b; skips DMR/LoCoMo")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     rng = random.Random(args.seed)
-    lme = lme_ids(args.data_dir / "longmemeval_oracle.json", rng, args.lme_per_type, args.lme_abstention)
+    exclude = set(args.exclude.read_text().split()) if args.exclude else set()
+    lme = lme_ids(args.data_dir / "longmemeval_oracle.json", rng, args.lme_per_type, args.lme_abstention, exclude)
+    if args.name:
+        (args.out / f"longmemeval-oracle{args.name}.ids").write_text("\n".join(lme) + "\n")
+        print(f"seed={args.seed} lme{args.name}={len(lme)}")
+        return
     dmr = dmr_ids(args.data_dir / "msc_self_instruct.jsonl", rng, args.dmr)
     (args.out / "longmemeval-oracle.ids").write_text("\n".join(lme) + "\n")
     (args.out / "dmr.ids").write_text("\n".join(dmr) + "\n")
