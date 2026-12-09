@@ -171,7 +171,7 @@ def _run_one(benchmark: str, args: argparse.Namespace, llm, output: Path, limit:
         path, limit=None if args.ids_file else limit, max_questions=args.max_questions
     )
     if args.ids_file:
-        wanted = [line.strip() for line in args.ids_file.read_text().splitlines() if line.strip()]
+        wanted = [s for s in (line.split("#", 1)[0].strip() for line in args.ids_file.read_text().splitlines()) if s]
         by_id = {sample.sample_id: sample for sample in samples}
         missing = [item for item in wanted if item not in by_id]
         if missing:
