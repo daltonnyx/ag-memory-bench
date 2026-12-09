@@ -11,3 +11,5 @@ results/
 *.sqlite-wal
 *.sqlite-shm
 .DS_Store
+.env
+.env.*
