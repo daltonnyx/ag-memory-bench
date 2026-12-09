@@ -44,6 +44,15 @@ Grok is called through the OpenAI-compatible endpoint `https://api.x.ai/v1`. The
 export XAI_API_KEY=...
 ```
 
+DeepInfra is also supported with `--provider deepinfra`. The key is `DEEPINFRA_API_KEY` (also read from `.env`), and the default model is `zai-org/GLM-5.3-Flash` through `https://api.deepinfra.com/v1/openai`, with GLM's thinking mode turned off so reasoning tokens are not billed. The same model extracts, answers, and judges, so scores from Grok and GLM runs are not comparable with each other.
+
+```bash
+export DEEPINFRA_API_KEY=...
+memory-eval run --benchmark longmemeval --split oracle --sample 2 --provider deepinfra
+```
+
+`--provider` defaults to Grok when `XAI_API_KEY` is set. Pass `--provider deepinfra` explicitly otherwise.
+
 Without the key, the CLI will not invent scores. `--provider mock` runs the real memory engine with an offline stand-in that copies each turn into the extraction schema and answers by extracting a span from the hydrated record.
 
 ## Datasets
@@ -58,7 +67,7 @@ memory-eval download --benchmark longmemeval --split s
 | Benchmark | What it is | Default file | Scoring |
 | --- | --- | --- | --- |
 | `locomo` | [LoCoMo](https://github.com/snap-research/locomo) (ACL 2024), 10 long conversations | `data/locomo10.json` (~3 MB) | Official `task_eval/evaluation.py` token F1. Category ids: 1 multi-hop, 2 temporal, 3 open-domain, 4 single-hop, 5 adversarial (1 only if the answer says "no information available" or "not mentioned"). Category 3 gold is cut at the first `;`. Category 1 is comma-split partial F1. |
-| `longmemeval` | [LongMemEval](https://github.com/xiaowu0162/LongMemEval) (ICLR 2025) | `data/longmemeval_s_cleaned.json` (~277 MB) for `--split s` | Official `evaluate_qa.py` yes/no judge prompts, judged by the same Grok model, aggregated like `print_qa_metrics.py`: per-type accuracy, unweighted task average, overall accuracy, abstention accuracy (`_abs` ids). `--split oracle` is the evidence-only file (~15 MB). `--split m` is the ~500-session file. |
+| `longmemeval` | [LongMemEval](https://github.com/xiaowu0162/LongMemEval) (ICLR 2025) | `data/longmemeval_s_cleaned.json` (~277 MB) for `--split s` | Official `evaluate_qa.py` yes/no judge prompts, judged by the same model that ran the benchmark, aggregated like `print_qa_metrics.py`: per-type accuracy, unweighted task average, overall accuracy, abstention accuracy (`_abs` ids). `--split oracle` is the evidence-only file (~15 MB). `--split m` is the ~500-session file. |
 | `dmr` | MemGPT Deep Memory Retrieval, [MSC-Self-Instruct](https://huggingface.co/datasets/MemGPT/MSC-Self-Instruct) | `data/msc_self_instruct.jsonl` (~9 MB) | LLM-judge accuracy with LongMemEval's single-session containment prompt (the metric MemGPT/Zep report as accuracy), plus token F1. |
 
 LoCoMo turns are stored as AgentCrew would see a chat: `speaker_a` is the user, `speaker_b` is the assistant, image turns contribute their BLIP caption, and each `session_N` is one memory session. LongMemEval already has user/assistant sessions; each question has its own haystack and its own database. DMR ingests `previous_dialogs` and the current `dialog`, then asks `self_instruct.B`.
@@ -94,9 +103,11 @@ Useful flags:
 | `--sample N` / `--limit N` | First N conversations (LoCoMo, DMR) or questions (LongMemEval). The report is labeled a small sample. |
 | `--max-questions N` | Cap QA pairs inside each LoCoMo conversation. Also caps LongMemEval and DMR length. |
 | `--concurrency N` | Conversations in parallel. Each has its own SQLite file and memory worker. |
-| `--llm-concurrency N` | Simultaneous Grok HTTP calls. |
+| `--llm-concurrency N` | Simultaneous LLM HTTP calls. |
+| `--provider` | `grok`, `deepinfra`, or `mock`. |
+| `--ids-file` | Run only the instance ids listed in a file (see `samples/`). |
 | `--resume` / `--no-resume` | Skip instances already written as `complete` under the output directory. Default is resume. A failed instance is retried. LLM replies are cached by request hash under the run's `cache/` directory, so a retry after a crash does not repay completed calls from the same day. |
-| `--model` | Grok model id. |
+| `--model` | Model id for the chosen provider. |
 | `--output` | Run directory. Default `results/<UTC timestamp>/`. |
 | `--data` / `--data-dir` | Use a local dataset instead of `data/`. |
 
@@ -110,7 +121,7 @@ Each benchmark directory contains:
 - `summary.md` — per-category table and cost
 - `items/<id>.json` — one conversation or question, used for resume
 - `work/<id>/memory.sqlite` — the memory database for that instance
-- `cache/` — Grok response cache (not used by the mock)
+- `cache/` — LLM response cache (not used by the mock)
 
 `summary.md` starts with **Small sample** when `--sample`, `--limit`, or `--max-questions` was set. Do not compare those numbers to published full-benchmark tables.
 
@@ -128,6 +139,7 @@ Token usage counts live API calls only. Cache hits are listed separately and are
 | `grok-4.1-fast-reasoning` | $0.20 | $0.50 |
 | `grok-4.7` | $2.00 | $6.00 |
 | `grok-4` | $3.00 | $15.00 |
+| `zai-org/GLM-5.3-Flash` (DeepInfra, checked 2026-12-08) | $0.15 | $0.50 |
 
 ## Tests
 
